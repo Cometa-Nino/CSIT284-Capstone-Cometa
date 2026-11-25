@@ -7,5 +7,10 @@ class Student {
 class AttendanceRecord {
   final Student student;
   final DateTime time;
-  const AttendanceRecord({required this.student, required this.time});
+  final String status; // 'present' or 'late'
+  const AttendanceRecord({
+    required this.student,
+    required this.time,
+    this.status = 'present',
+  });
 }

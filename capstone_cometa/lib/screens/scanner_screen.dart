@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../data/attendance_store.dart';
 import '../models/student.dart';
+import 'attendance_list_screen.dart';
 
 class ScannerScreen extends StatefulWidget {
   const ScannerScreen({super.key});
@@ -22,18 +23,32 @@ class _ScannerScreenState extends State<ScannerScreen> {
     super.dispose();
   }
 
-  void _onDetect(BarcodeCapture capture) {
+  Future<void> _onDetect(BarcodeCapture capture) async {
     if (_busy || _student == null || capture.barcodes.isEmpty) return;
     final value = capture.barcodes.first.rawValue;
     if (value == null) return;
 
     _busy = true;
-    final result = _store.markPresent(value, _student!);
+    final student = _student!;
+    final result = await _store.markPresent(value, student);
+    if (!mounted) return;
+
+    // Checked in: open the section. The student can't reach it any other way.
+    if (result == MarkResult.success || result == MarkResult.alreadyMarked) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AttendanceListScreen(readOnly: true, viewer: student),
+        ),
+      );
+      return;
+    }
+
     final message = switch (result) {
-      MarkResult.success => '${_student!.name} marked present',
-      MarkResult.alreadyMarked => 'Already marked present',
-      MarkResult.invalidCode => 'Invalid QR code for this class',
-      MarkResult.noSession => 'No active session',
+      MarkResult.invalidCode => 'Invalid QR code',
+      MarkResult.expired => 'This QR code is from a previous day',
+      MarkResult.noSession => "Today's session hasn't started yet",
+      _ => 'Something went wrong. Try again.',
     };
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));

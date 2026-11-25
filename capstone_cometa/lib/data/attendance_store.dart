@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import '../models/student.dart';
 
-enum MarkResult { success, alreadyMarked, invalidCode, noSession }
+enum MarkResult { success, alreadyMarked, invalidCode, noSession, expired }
+
+const List<String> attendanceStatuses = ['present', 'late'];
 
 const List<Student> dummyStudents = [
   Student(id: 's01', name: 'Ana Reyes'),
@@ -16,45 +20,82 @@ const List<Student> dummyStudents = [
   Student(id: 's10', name: 'Jade Villanueva'),
 ];
 
-class AttendanceStore extends ChangeNotifier {
-  AttendanceStore._();
-  static final AttendanceStore instance = AttendanceStore._();
+// Turns a date into the session ID used in Firestore and in the QR code, e.g. "2026-11-25"
+String dateId(DateTime d) {
+  final m = d.month.toString().padLeft(2, '0');
+  final day = d.day.toString().padLeft(2, '0');
+  return '${d.year}-$m-$day';
+}
 
+class AttendanceStore extends ChangeNotifier {
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
   final List<Student> roster = dummyStudents;
   final List<AttendanceRecord> _records = [];
   String? _sessionId;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
 
   String? get sessionId => _sessionId;
   List<AttendanceRecord> get records => List.unmodifiable(_records);
 
-  String startSession() {
-    _sessionId = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
-    _records.clear();
-    notifyListeners();
-    return _sessionId!;
+  CollectionReference<Map<String, dynamic>> _recordsRef(String id) =>
+      _db.collection('sessions').doc(id).collection('records');
+
+  // TEACHER: create (or reopen) the session for a date and watch its records
+  Future<void> openSession(String id) async {
+    await _db.collection('sessions').doc(id).set(
+      {'createdAt': FieldValue.serverTimestamp()},
+      SetOptions(merge: true),
+    );
+    await _listenTo(id);
   }
 
-  MarkResult markPresent(String scannedValue, Student student) {
-    if (_sessionId == null) return MarkResult.noSession;
-    if (scannedValue != 'ATT|$_sessionId') return MarkResult.invalidCode;
+  // STUDENT: check the scanned QR is for today, then mark the student present
+  Future<MarkResult> markPresent(String scannedValue, Student student) async {
+    if (!scannedValue.startsWith('ATT|')) return MarkResult.invalidCode;
+    final id = scannedValue.substring(4);
+
+    if (id != dateId(DateTime.now())) return MarkResult.expired;
+
+    if (_sessionId != id) {
+      final doc = await _db.collection('sessions').doc(id).get();
+      if (!doc.exists) return MarkResult.noSession;
+      await _listenTo(id);
+    }
+
     if (recordFor(student) != null) return MarkResult.alreadyMarked;
 
-    _records.add(AttendanceRecord(student: student, time: DateTime.now()));
-    notifyListeners();
+    await _recordsRef(id).doc(student.id).set({
+      'time': FieldValue.serverTimestamp(),
+      'status': 'present',
+    });
     return MarkResult.success;
   }
 
-  // Teacher override: marks a student present, or absent if already present
-  void toggleManual(Student student) {
-    if (_sessionId == null) return;
+  // TEACHER: tap a student to mark present, or tap again to remove
+  Future<void> toggleManual(Student student) async {
+    final id = _sessionId;
+    if (id == null) return;
 
-    final existing = recordFor(student);
-    if (existing != null) {
-      _records.remove(existing);
+    final ref = _recordsRef(id).doc(student.id);
+    if (recordFor(student) != null) {
+      await ref.delete();
     } else {
-      _records.add(AttendanceRecord(student: student, time: DateTime.now()));
+      await ref.set({
+        'time': FieldValue.serverTimestamp(),
+        'status': 'present',
+      });
     }
-    notifyListeners();
+  }
+
+  // TEACHER: change a present student's status (e.g. to 'late')
+  Future<void> updateStatus(Student student, String status) async {
+    final id = _sessionId;
+    if (id == null || recordFor(student) == null) return;
+
+    await _recordsRef(id).doc(student.id).set(
+      {'status': status},
+      SetOptions(merge: true),
+    );
   }
 
   AttendanceRecord? recordFor(Student student) {
@@ -62,5 +103,39 @@ class AttendanceStore extends ChangeNotifier {
       if (r.student.id == student.id) return r;
     }
     return null;
+  }
+
+  // Keeps _records in sync with Firestore, so every device sees live changes
+  Future<void> _listenTo(String id) async {
+    await _sub?.cancel();
+    _sessionId = id;
+    _sub = _recordsRef(id).snapshots().listen((snap) {
+      _records
+        ..clear()
+        ..addAll(snap.docs.map(_fromDoc).whereType<AttendanceRecord>());
+      notifyListeners();
+    });
+  }
+
+  AttendanceRecord? _fromDoc(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    Student? student;
+    for (final s in roster) {
+      if (s.id == doc.id) student = s;
+    }
+    if (student == null) return null;
+
+    final data = doc.data();
+    final ts = data['time'] as Timestamp?;
+    return AttendanceRecord(
+      student: student,
+      time: ts?.toDate() ?? DateTime.now(),
+      status: data['status'] as String? ?? 'present',
+    );
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
   }
 }

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "78862280306",
+    "project_id": "attendance-checker-8f65d",
+    "storage_bucket": "attendance-checker-8f65d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:78862280306:android:4fd73e5dd9c60d888204eb",
+        "android_client_info": {
+          "package_name": "com.example.capstone_cometa"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDw-Kh4XyJhyONooLtP_0M7tMd4cIGdIMs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
