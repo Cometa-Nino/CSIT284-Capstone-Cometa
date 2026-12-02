@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import '../data/attendance_store.dart';
 import '../models/student.dart';
+import '../theme/app_theme.dart';
 import '../widgets/attendance_list_view.dart';
 import 'scan_screen.dart';
 
 class StudentTab extends StatefulWidget {
-  // Kept so home_screen.dart works without changes. The camera now only opens
-  // on the scan screen, so this value is no longer used.
+  // Kept so home_screen.dart works without changes. Not used anymore.
   final bool isActive;
 
   const StudentTab({super.key, required this.isActive});
@@ -53,48 +53,66 @@ class _StudentTabState extends State<StudentTab> {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
+      bottom: false,
       child: _checkedIn ? _buildCheckedIn() : _buildPicker(),
     );
   }
 
   Widget _buildPicker() {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
     return Column(
       children: [
-        const SizedBox(height: 12),
-        Text('Student', style: Theme.of(context).textTheme.titleLarge),
         Padding(
-          padding: const EdgeInsets.all(16),
-          child: DropdownButton<Student>(
-            hint: const Text('Select your name'),
-            value: _student,
-            isExpanded: true,
-            items: _store.roster
-                .map((s) => DropdownMenuItem(value: s, child: Text(s.name)))
-                .toList(),
-            onChanged: (s) => setState(() => _student = s),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: AppTheme.card(context),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Who are you?',
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<Student>(
+                  decoration:
+                      const InputDecoration(hintText: 'Select your name'),
+                  value: _student,
+                  isExpanded: true,
+                  items: _store.roster
+                      .map((s) =>
+                          DropdownMenuItem(value: s, child: Text(s.name)))
+                      .toList(),
+                  onChanged: (s) => setState(() => _student = s),
+                ),
+              ],
+            ),
           ),
         ),
-        const Spacer(),
+        Expanded(
+          child: EmptyState(
+            icon: _student == null ? Icons.badge_outlined : Icons.qr_code_scanner,
+            message: _student == null
+                ? 'Select your name to continue.'
+                : "Hi ${_student!.name}. Tap Scan QR and point your camera at your teacher's screen.",
+          ),
+        ),
         Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
-              Text(
-                _student == null
-                    ? 'Select your name first.'
-                    : "Tap Scan QR, then point your camera at your teacher's screen.",
-                textAlign: TextAlign.center,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              icon: const Icon(Icons.qr_code_scanner),
+              label: Text(
+                _student == null ? 'Scan QR' : 'Scan QR as ${_student!.name}',
+                style: TextStyle(color: scheme.onPrimary),
               ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  icon: const Icon(Icons.qr_code_scanner),
-                  label: const Text('Scan QR'),
-                  onPressed: _student == null ? null : _openScanner,
-                ),
-              ),
-            ],
+              onPressed: _student == null ? null : _openScanner,
+            ),
           ),
         ),
       ],
@@ -102,15 +120,39 @@ class _StudentTabState extends State<StudentTab> {
   }
 
   Widget _buildCheckedIn() {
+    final theme = Theme.of(context);
+
     return Column(
       children: [
-        const SizedBox(height: 12),
-        Text(
-          'Checked in: ${_student!.name}',
-          style: Theme.of(context).textTheme.titleLarge,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: AppTheme.card(context, highlighted: true),
+            child: Column(
+              children: [
+                const CircleAvatar(
+                  radius: 26,
+                  backgroundColor: Color(0xFFE8F5E9),
+                  child: Icon(
+                    Icons.check_rounded,
+                    color: AppTheme.presentColor,
+                    size: 30,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  "You're checked in",
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 2),
+                Text(_student!.name, style: theme.textTheme.bodyMedium),
+              ],
+            ),
+          ),
         ),
-        const SizedBox(height: 4),
-        const Text("Today's attendance is below."),
         Expanded(
           child: AttendanceListView(
             store: _store,
@@ -119,10 +161,10 @@ class _StudentTabState extends State<StudentTab> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
           child: SizedBox(
             width: double.infinity,
-            child: FilledButton(
+            child: OutlinedButton(
               onPressed: _nextStudent,
               child: const Text('Next student'),
             ),
